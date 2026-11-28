@@ -78,6 +78,13 @@ entities:
 | `online` | Online-status |
 | `fault` | Storingscode (0 = geen storing) |
 | `power_switch` | Aan/uit-schakelaar warmtepomp |
+| `heat` | *(optioneel)* thermisch vermogen in kW — vervangt de eigen berekening |
+| `cop` | *(optioneel)* COP-sensor — vervangt de eigen berekening |
+| `cop_today` / `cop_24h` | *(optioneel)* extra tegels COP vandaag / COP 24 uur |
+| `advice` | *(optioneel)* extra tegel advies-aanvoertemperatuur (stooklijn/slimme regeling) |
+| `night` | *(optioneel)* chip "Nachtstand" en "· nacht" in de status |
+| `boiler` | *(optioneel)* chip "CV-ketel" en een vlam in de open verdeler als de ketel kan bijspringen |
+| `health` | *(optioneel)* chip "Gezondheid" (rood bij een probleem) |
 | `setpoint` | Gewenste aanvoertemperatuur |
 | `mode` / `work_mode` / `curve` | Modus, werkstand en stooklijn |
 | `power` | Elektrisch vermogen (W) |
@@ -110,3 +117,45 @@ Monoblock-kaart aangepast voor een huis met alleen radiatoren:
 - Eenheid van ventilator/compressor komt uit de sensor; vermogen in kW wordt omgerekend.
 
 De Hewalex-boilerkaart staat in een aparte repo: [B0bWa/Hewalex-boiler-card](https://github.com/B0bWa/Hewalex-boiler-card).
+
+
+### Voorbeeld met Next Heatpump (Homey-port)
+
+Met de integratie [next_heatpump_homey](https://github.com/B0bWa/next_heatpump_homey) gebruikt de kaart de
+COP, warmte en status van de integratie zelf:
+
+```yaml
+type: custom:heatpump-monoblock-card
+title: Warmtepomp
+buffer_liters: 25
+entities:
+  supply: sensor.next_homey_water_outlet_temp_t7
+  return: sensor.next_homey_water_inlet_temp_t6
+  ambient: sensor.next_homey_ambient_temp_t1
+  coil: sensor.next_homey_outer_coil_temp_t2
+  exhaust: sensor.next_homey_exhaust_temp_t5
+  suction: sensor.next_homey_suction_temp_t4
+  hp_sat: sensor.next_homey_high_pressure_saturation_temp
+  eev: sensor.next_homey_eev_open_step
+  flow: sensor.next_homey_water_flow
+  fan_hz: sensor.next_homey_fan_running_speed
+  comp_hz: sensor.next_homey_compressor_running_frequency
+  defrost: binary_sensor.next_homey_running_status_system_frosting
+  online: binary_sensor.next_homey_pump_connected
+  fault: sensor.next_homey_active_faults
+  power_switch: switch.next_homey_heatpump_on_off
+  setpoint: number.next_homey_temp_set_heating
+  mode: select.next_homey_mode
+  work_mode: select.next_homey_running_mode
+  curve: select.next_homey_heating_setting_curve
+  power: sensor.next_homey_electrical_power_used
+  thermostat: climate.emos_thermostaat_emos
+  heat: sensor.next_homey_thermal_power
+  cop: sensor.next_homey_cop
+  cop_today: sensor.next_homey_cop_today
+  cop_24h: sensor.next_homey_cop_24h
+  advice: sensor.next_homey_adaptive_setpoint
+  night: binary_sensor.next_homey_night_mode_active
+  boiler: binary_sensor.next_homey_boiler_possibly_active
+  health: binary_sensor.next_homey_health_problem
+```

@@ -1,4 +1,4 @@
-/* warmtepomp-cards v1.3.1 — heatpump-monoblock-card (MIT) */
+/* warmtepomp-cards v1.4.0 — heatpump-monoblock-card (MIT) */
 /* heatpump-monoblock-card v1.0.0 — geanimeerde monoblock-warmtepomp met open verdeler, circulatiepomp en radiatoren in serie (fork B0bWa)
  * https://github.com/AMensink/warmtepomp-cards — MIT-licentie
  * Stel je eigen entiteiten in onder `entities:` in de kaart-YAML; zie README.
@@ -29,13 +29,24 @@ const HPM_DEFAULTS = {
   energy_today: "sensor.warmtepomp_today_s_energy",
   energy_total: "sensor.warmtepomp_total_energy",
   thermostat: null,
+  // optioneel (bijv. Next Heatpump Homey-port) — leeg = niet getoond / zelf berekend
+  heat: null,          // thermisch vermogen (kW) i.p.v. eigen berekening
+  cop: null,           // COP-sensor i.p.v. eigen berekening
+  cop_today: null,     // COP vandaag
+  cop_24h: null,       // COP 24 uur
+  advice: null,        // advies-aanvoertemperatuur (stooklijn/adaptieve regeling)
+  night: null,         // nachtstand actief (binary_sensor)
+  boiler: null,        // CV-ketel kan bijspringen (binary_sensor)
+  health: null,        // gezondheidsprobleem (binary_sensor)
 };
 const HPM_MODE_NL = {
   Cooling: "Koelen", Heating: "Verwarmen", "Floor Heating": "Vloerverwarming", "Hot Water": "Warm water",
   "Cooling + Hot Water": "Koelen + warm water", "Heating + Hot Water": "Verwarmen + warm water",
   "Floor Heating + Hot Water": "Vloerverw. + warm water",
+  "Hot Water + Cooling": "Koelen + warm water", "Hot Water + Heating": "Verwarmen + warm water",
+  "Hot Water + Floor Heating": "Vloerverw. + warm water",
 };
-const HPM_WORK_NL = { ECO: "Eco", Normal: "Normaal", Boost: "Boost" };
+const HPM_WORK_NL = { ECO: "Eco", Eco: "Eco", Normal: "Normaal", "Standard Mode": "Normaal", Boost: "Boost" };
 
 class HeatpumpMonoblockCard extends HTMLElement {
   static getStubConfig() { return {}; }
@@ -161,6 +172,12 @@ class HeatpumpMonoblockCard extends HTMLElement {
   .stat{background:var(--secondary-background-color,rgba(127,127,127,.1));border-radius:12px;padding:8px 10px;cursor:pointer}
   .stat .k{font-size:.75rem;color:var(--secondary-text-color)}
   .stat .v{font-size:1.05rem;font-weight:600;color:var(--primary-text-color);margin-top:2px}
+  .chip.warm.on .dot{background:rgb(245,130,40);box-shadow:0 0 6px rgb(245,130,40)}
+  .chip.night.on .dot{background:rgb(120,110,230);box-shadow:0 0 6px rgb(120,110,230)}
+  .cvflame{opacity:0}
+  .boiler-on .cvflame{opacity:1;animation:pulse 1.4s ease-in-out infinite}
+  .cvlbl{opacity:.55}
+  .boiler-on .cvlbl{opacity:1}
 </style>
 <ha-card>
   <div class="head"><div class="title">${this._config.title}</div><div class="status" id="status">–</div></div>
@@ -213,6 +230,10 @@ class HeatpumpMonoblockCard extends HTMLElement {
       <text class="sub" x="350" y="243" text-anchor="middle">open</text>
       <text class="sub" x="350" y="256" text-anchor="middle">verdeler</text>
     </g>
+    ${this._e.boiler ? `<g class="click" data-k="boiler">
+      <path class="cvflame" d="M350 296 C 360 306, 362 316, 356 324 C 352 330, 344 330, 342 322 C 340 314, 346 310, 345 302 C 349 306, 349 310, 352 312 C 353 306, 352 300, 350 296 Z" fill="rgb(245,130,40)" stroke="rgba(0,0,0,.25)" stroke-width="1"/>
+      <text class="sub cvlbl" x="350" y="342" text-anchor="middle">CV-ketel</text>
+    </g>` : ""}
     ${L("supply", 470, 14, "Aanvoer", "v-sup")}
     ${L("return", 530, 14, "Retour", "v-ret")}
     ${L("dt", 590, 14, "ΔT", "v-dt")}
@@ -243,14 +264,20 @@ class HeatpumpMonoblockCard extends HTMLElement {
     <div class="chip" data-k="defrost" id="c-def"><span class="dot"></span>Ontdooien</div>
     <div class="chip" data-k="online" id="c-on"><span class="dot"></span>Online</div>
     <div class="chip warn" data-k="fault" id="c-fault"><span class="dot"></span>Storing</div>
+    ${this._e.night ? `<div class="chip night" data-k="night" id="c-night"><span class="dot"></span>Nachtstand</div>` : ""}
+    ${this._e.boiler ? `<div class="chip warm" data-k="boiler" id="c-boiler"><span class="dot"></span>CV-ketel</div>` : ""}
+    ${this._e.health ? `<div class="chip warn" data-k="health" id="c-health"><span class="dot"></span>Gezondheid</div>` : ""}
   </div>
   <div class="grid">
     <div class="stat" data-k="power"><div class="k">Elektrisch</div><div class="v" id="s-pw">–</div></div>
-    <div class="stat" data-k="flow"><div class="k">Warmte-afgifte</div><div class="v" id="s-heat">–</div></div>
-    <div class="stat" data-k="power"><div class="k">COP (actueel)</div><div class="v" id="s-cop">–</div></div>
+    <div class="stat" data-k="${this._e.heat ? "heat" : "flow"}"><div class="k">Warmte-afgifte</div><div class="v" id="s-heat">–</div></div>
+    <div class="stat" data-k="${this._e.cop ? "cop" : "power"}"><div class="k">COP (actueel)</div><div class="v" id="s-cop">–</div></div>
     <div class="stat" data-k="energy_today"><div class="k">Vandaag</div><div class="v" id="s-today">–</div></div>
     <div class="stat" data-k="mode"><div class="k">Modus</div><div class="v" id="s-mode">–</div></div>
     <div class="stat" data-k="curve"><div class="k">Werkstand · stooklijn</div><div class="v" id="s-curve">–</div></div>
+    ${this._e.cop_today ? `<div class="stat" data-k="cop_today"><div class="k">COP vandaag</div><div class="v" id="s-copday">–</div></div>` : ""}
+    ${this._e.cop_24h ? `<div class="stat" data-k="cop_24h"><div class="k">COP 24 uur</div><div class="v" id="s-cop24">–</div></div>` : ""}
+    ${this._e.advice ? `<div class="stat" data-k="advice"><div class="k">Advies aanvoer</div><div class="v" id="s-adv">–</div></div>` : ""}
   </div>
 </ha-card>`;
     this._root.querySelectorAll("[data-k]").forEach((el) => el.addEventListener("click", (ev) => {
@@ -322,26 +349,36 @@ class HeatpumpMonoblockCard extends HTMLElement {
     set("v-dt", Number.isFinite(dt) ? `${this._fmt(dt, 1)} K` : "–");
 
     // warmte = debiet (L/min) / 60 × 4,186 kJ/kgK × ΔT  → kW
-    const heat = Number.isFinite(flow) && Number.isFinite(dt) && flowing ? (flow / 60) * 4.186 * Math.abs(dt) : NaN;
+    const heatOwn = Number.isFinite(flow) && Number.isFinite(dt) && flowing ? (flow / 60) * 4.186 * Math.abs(dt) : NaN;
+    const heatExt = this._e.heat ? this._num("heat") * (/^w$/i.test(this._unit("heat")) ? 0.001 : 1) : NaN;
+    const heat = this._e.heat ? heatExt : heatOwn;
     set("s-pw", Number.isFinite(pw) ? (pw >= 1000 ? `${this._fmt(pw / 1000, 2)} kW` : `${this._fmt(pw, 0)} W`) : "–");
     set("s-heat", Number.isFinite(heat) ? `${this._fmt(heat, 2)} kW` : "–");
-    const cop = comp && Number.isFinite(heat) && pw > 150 ? heat / (pw / 1000) : NaN;
+    const cop = this._e.cop ? this._num("cop") : comp && Number.isFinite(heat) && pw > 150 ? heat / (pw / 1000) : NaN;
     set("s-cop", Number.isFinite(cop) && cop < 12 ? this._fmt(cop, 1) : "–");
     set("s-today", `${this._fmt(this._num("energy_today"), 2)} kWh`);
     set("s-mode", mode ? HPM_MODE_NL[mode] || mode : "–");
     const wm = this._st("work_mode"), cv = this._st("curve");
     set("s-curve", `${wm ? HPM_WORK_NL[wm.state] || wm.state : "–"} · ${cv ? cv.state : "–"}`);
+    set("s-copday", this._fmt(this._num("cop_today"), 2));
+    set("s-cop24", this._fmt(this._num("cop_24h"), 2));
+    set("s-adv", T(this._num("advice")));
+    const night = this._e.night ? this._on("night") : false;
+    const boiler = this._e.boiler ? this._on("boiler") : false;
+    const health = this._e.health ? this._on("health") : false;
+    svg.classList.toggle("boiler-on", boiler);
 
     const chip = (id, on) => $(id) && $(id).classList.toggle("on", on);
     chip("c-comp", comp); chip("c-fan", fan); chip("c-flow", flowing); chip("c-cv", cvOn);
     chip("c-def", defrost); chip("c-on", online); chip("c-fault", fault);
+    chip("c-night", night); chip("c-boiler", boiler); chip("c-health", health);
 
     let txt = "Stand-by", cls = "";
     if (!power) txt = "Uit";
     else if (fault) { txt = `Storing (${this._fmt(faultVal, 0)})`; cls = "fault"; }
     else if (defrost) { txt = "Ontdooien"; cls = "defrost"; }
     else if (comp && cooling) { txt = `Koelen · ${this._fmt(compHz, 0)} Hz`; cls = "cool"; }
-    else if (comp) { txt = `Verwarmen · ${this._fmt(compHz, 0)} Hz`; cls = "heat"; }
+    else if (comp) { txt = `Verwarmen · ${this._fmt(compHz, 0)} Hz${night ? " · nacht" : ""}`; cls = "heat"; }
     else if (flowing) txt = "Circulatie (compressor uit)";
     set("status", txt); $("status").className = `status ${cls}`;
   }
