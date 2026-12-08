@@ -1,4 +1,4 @@
-/* warmtepomp-cards v1.4.0 — heatpump-monoblock-card (MIT) */
+/* warmtepomp-cards v1.5.0 — heatpump-monoblock-card (MIT) */
 /* heatpump-monoblock-card v1.0.0 — geanimeerde monoblock-warmtepomp met open verdeler, circulatiepomp en radiatoren in serie (fork B0bWa)
  * https://github.com/AMensink/warmtepomp-cards — MIT-licentie
  * Stel je eigen entiteiten in onder `entities:` in de kaart-YAML; zie README.
@@ -38,6 +38,11 @@ const HPM_DEFAULTS = {
   night: null,         // nachtstand actief (binary_sensor)
   boiler: null,        // CV-ketel kan bijspringen (binary_sensor)
   health: null,        // gezondheidsprobleem (binary_sensor)
+  forecast: null,      // koudste uur komende 24 uur (sensor, °C)
+  weather_advice: null,// weeradvies (sensor met tekst; attribuut trend)
+  insights: null,      // gebouwinzichten (sensor; attribuut summary)
+  defrost_forecast: null, // verwachte ontdooiingen 24 uur (attribuut penalty_now_pct)
+  best_supply: null,   // zuinigste comfortabele aanvoer (°C)
 };
 const HPM_MODE_NL = {
   Cooling: "Koelen", Heating: "Verwarmen", "Floor Heating": "Vloerverwarming", "Hot Water": "Warm water",
@@ -178,6 +183,11 @@ class HeatpumpMonoblockCard extends HTMLElement {
   .boiler-on .cvflame{opacity:1;animation:pulse 1.4s ease-in-out infinite}
   .cvlbl{opacity:.55}
   .boiler-on .cvlbl{opacity:1}
+  .fc{font-size:11px;fill:var(--secondary-text-color)}
+  .tips{display:flex;flex-direction:column;gap:6px;padding:10px 4px 0}
+  .tip{display:flex;gap:8px;align-items:flex-start;font-size:.85rem;line-height:1.35;color:var(--primary-text-color);background:var(--secondary-background-color,rgba(127,127,127,.1));border-radius:12px;padding:8px 10px;cursor:pointer}
+  .tip ha-icon{--mdc-icon-size:18px;color:var(--secondary-text-color);flex:none;margin-top:1px}
+  .tip:empty{display:none}
 </style>
 <ha-card>
   <div class="head"><div class="title">${this._config.title}</div><div class="status" id="status">–</div></div>
@@ -204,6 +214,7 @@ class HeatpumpMonoblockCard extends HTMLElement {
     ${[0, 1, 2, 3, 4].map((i) => `<line class="grille" x1="182" y1="${220 + i * 10}" x2="210" y2="${220 + i * 10}"/>`).join("")}
     <g class="snow" transform="translate(95 175)"><path d="M0 -14 V14 M-12 -7 L12 7 M-12 7 L12 -7" stroke="rgb(80,150,250)" stroke-width="3" stroke-linecap="round"/></g>
     ${L("ambient", 12, 40, "Buitenlucht", "v-amb")}
+    ${this._e.forecast ? `<g class="click" data-k="forecast"><text class="fc" x="12" y="72" id="v-fc">–</text></g>` : ""}
     ${L("coil", 100, 40, "Verdamper", "v-coil")}
     ${L("exhaust", 180, 40, "Persgas", "v-exh")}
     ${L("suction", 30, 300, "Zuiggas", "v-suc")}
@@ -278,7 +289,13 @@ class HeatpumpMonoblockCard extends HTMLElement {
     ${this._e.cop_today ? `<div class="stat" data-k="cop_today"><div class="k">COP vandaag</div><div class="v" id="s-copday">–</div></div>` : ""}
     ${this._e.cop_24h ? `<div class="stat" data-k="cop_24h"><div class="k">COP 24 uur</div><div class="v" id="s-cop24">–</div></div>` : ""}
     ${this._e.advice ? `<div class="stat" data-k="advice"><div class="k">Advies aanvoer</div><div class="v" id="s-adv">–</div></div>` : ""}
+    ${this._e.best_supply ? `<div class="stat" data-k="best_supply"><div class="k">Zuinigste aanvoer</div><div class="v" id="s-best">–</div></div>` : ""}
+    ${this._e.defrost_forecast ? `<div class="stat" data-k="defrost_forecast"><div class="k">Ontdooien 24 uur</div><div class="v" id="s-dfc">–</div></div>` : ""}
   </div>
+  ${this._e.weather_advice || this._e.insights ? `<div class="tips">
+    ${this._e.weather_advice ? `<div class="tip" data-k="weather_advice"><ha-icon icon="mdi:weather-partly-cloudy"></ha-icon><span id="t-weather"></span></div>` : ""}
+    ${this._e.insights ? `<div class="tip" data-k="insights"><ha-icon icon="mdi:lightbulb-on-outline"></ha-icon><span id="t-insight"></span></div>` : ""}
+  </div>` : ""}
 </ha-card>`;
     this._root.querySelectorAll("[data-k]").forEach((el) => el.addEventListener("click", (ev) => {
       ev.stopPropagation(); const k = el.dataset.k; this._more(k === "dt" ? "supply" : k);
@@ -363,6 +380,19 @@ class HeatpumpMonoblockCard extends HTMLElement {
     set("s-copday", this._fmt(this._num("cop_today"), 2));
     set("s-cop24", this._fmt(this._num("cop_24h"), 2));
     set("s-adv", T(this._num("advice")));
+    set("s-best", T(this._num("best_supply")));
+    const dfc = this._st("defrost_forecast"), dfn = this._num("defrost_forecast");
+    const pen = dfc ? parseFloat(dfc.attributes.penalty_now_pct) : NaN;
+    set("s-dfc", Number.isFinite(dfn) ? `±${this._fmt(dfn, 0)}×${Number.isFinite(pen) ? ` (${this._fmt(pen, 0)} %)` : ""}` : "–");
+    const fcMin = this._num("forecast"), wa = this._st("weather_advice");
+    const trend = wa ? wa.attributes.trend : "";
+    const arrow = trend === "stijgend" ? " ↗" : trend === "dalend" ? " ↘" : "";
+    set("v-fc", Number.isFinite(fcMin) ? `24 uur: min ${this._fmt(fcMin, 0)} °C${arrow}` : "–");
+    const ok = (st) => st && !["unknown", "unavailable", ""].includes(String(st.state));
+    set("t-weather", ok(wa) ? String(wa.state) : "");
+    const ins = this._st("insights");
+    set("t-insight", ins && ins.attributes.summary ? String(ins.attributes.summary) : "");
+    this._root.querySelectorAll(".tip").forEach((t) => { t.style.display = t.querySelector("span").textContent ? "" : "none"; });
     const night = this._e.night ? this._on("night") : false;
     const boiler = this._e.boiler ? this._on("boiler") : false;
     const health = this._e.health ? this._on("health") : false;

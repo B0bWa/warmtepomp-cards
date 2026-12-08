@@ -85,6 +85,11 @@ entities:
 | `night` | *(optioneel)* chip "Nachtstand" en "· nacht" in de status |
 | `boiler` | *(optioneel)* chip "CV-ketel" en een vlam in de open verdeler als de ketel kan bijspringen |
 | `health` | *(optioneel)* chip "Gezondheid" (rood bij een probleem) |
+| `forecast` | *(optioneel)* koudste uur komende 24 uur, met trendpijl, onder de buitentemperatuur |
+| `weather_advice` | *(optioneel)* regel met het weeradvies (nu verwarmen of later) |
+| `insights` | *(optioneel)* regel met het belangrijkste gebouwinzicht |
+| `defrost_forecast` | *(optioneel)* tegel met verwachte ontdooiingen (24 uur) en het warmteverlies nu |
+| `best_supply` | *(optioneel)* tegel met de zuinigste comfortabele aanvoertemperatuur (lerende COP) |
 | `setpoint` | Gewenste aanvoertemperatuur |
 | `mode` / `work_mode` / `curve` | Modus, werkstand en stooklijn |
 | `power` | Elektrisch vermogen (W) |
@@ -158,4 +163,10 @@ entities:
   night: binary_sensor.next_homey_night_mode_active
   boiler: binary_sensor.next_homey_boiler_possibly_active
   health: binary_sensor.next_homey_health_problem
+  # vanaf next_heatpump_homey 0.8.0
+  forecast: sensor.next_homey_weather_forecast_minimum_24h
+  weather_advice: sensor.next_homey_weather_advice
+  insights: sensor.next_homey_building_insights
+  defrost_forecast: sensor.next_homey_defrost_forecast_24h
+  best_supply: sensor.next_homey_cop_best_supply_temperature
 ```
