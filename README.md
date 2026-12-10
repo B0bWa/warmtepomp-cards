@@ -90,6 +90,8 @@ entities:
 | `insights` | *(optioneel)* regel met het belangrijkste gebouwinzicht |
 | `defrost_forecast` | *(optioneel)* tegel met verwachte ontdooiingen (24 uur) en het warmteverlies nu |
 | `best_supply` | *(optioneel)* tegel met de zuinigste comfortabele aanvoertemperatuur (lerende COP) |
+| `phase_guard` | *(optioneel)* chip "Fasebewaking" en een regel met niveau en fasestroom zolang die ingrijpt |
+| `load_guard` | *(optioneel)* chip "Boiler afgeschakeld" en een regel met fasestroom en minuten uit |
 | `setpoint` | Gewenste aanvoertemperatuur |
 | `mode` / `work_mode` / `curve` | Modus, werkstand en stooklijn |
 | `power` | Elektrisch vermogen (W) |
@@ -120,6 +122,7 @@ Monoblock-kaart aangepast voor een huis met alleen radiatoren:
 - Circulatiepomp met label (`pump_label`, standaard "Wilo · stand I").
 - Zes radiatoren in serie (`radiators:`, lijst met namen) en thermostaatwaarde (EMOS) bij de Gang.
 - Eenheid van ventilator/compressor komt uit de sensor; vermogen in kW wordt omgerekend.
+- 1.6.0: optioneel `phase_guard` en `load_guard` (fasebewaking en boilerbewaking van next_heatpump_homey 0.9.0).
 
 De Hewalex-boilerkaart staat in een aparte repo: [B0bWa/Hewalex-boiler-card](https://github.com/B0bWa/Hewalex-boiler-card).
 
@@ -169,4 +172,7 @@ entities:
   insights: sensor.next_homey_building_insights
   defrost_forecast: sensor.next_homey_defrost_forecast_24h
   best_supply: sensor.next_homey_cop_best_supply_temperature
+  # vanaf next_heatpump_homey 0.9.0 (alleen als in de opties gekozen)
+  phase_guard: binary_sensor.next_homey_phase_guard_active
+  load_guard: binary_sensor.next_homey_load_guard_active
 ```

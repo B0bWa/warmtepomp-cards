@@ -1,4 +1,4 @@
-/* warmtepomp-cards v1.5.0 — heatpump-monoblock-card (MIT) */
+/* warmtepomp-cards v1.6.0 — heatpump-monoblock-card (MIT) */
 /* heatpump-monoblock-card v1.0.0 — geanimeerde monoblock-warmtepomp met open verdeler, circulatiepomp en radiatoren in serie (fork B0bWa)
  * https://github.com/AMensink/warmtepomp-cards — MIT-licentie
  * Stel je eigen entiteiten in onder `entities:` in de kaart-YAML; zie README.
@@ -43,6 +43,8 @@ const HPM_DEFAULTS = {
   insights: null,      // gebouwinzichten (sensor; attribuut summary)
   defrost_forecast: null, // verwachte ontdooiingen 24 uur (attribuut penalty_now_pct)
   best_supply: null,   // zuinigste comfortabele aanvoer (°C)
+  phase_guard: null,   // fasebewaking actief (binary_sensor; attributen phase_current, level_name)
+  load_guard: null,    // apparaat (boiler) afgeschakeld bij piek (binary_sensor; attributen current, off_minutes)
 };
 const HPM_MODE_NL = {
   Cooling: "Koelen", Heating: "Verwarmen", "Floor Heating": "Vloerverwarming", "Hot Water": "Warm water",
@@ -278,6 +280,8 @@ class HeatpumpMonoblockCard extends HTMLElement {
     ${this._e.night ? `<div class="chip night" data-k="night" id="c-night"><span class="dot"></span>Nachtstand</div>` : ""}
     ${this._e.boiler ? `<div class="chip warm" data-k="boiler" id="c-boiler"><span class="dot"></span>CV-ketel</div>` : ""}
     ${this._e.health ? `<div class="chip warn" data-k="health" id="c-health"><span class="dot"></span>Gezondheid</div>` : ""}
+    ${this._e.phase_guard ? `<div class="chip warm" data-k="phase_guard" id="c-pg"><span class="dot"></span>Fasebewaking</div>` : ""}
+    ${this._e.load_guard ? `<div class="chip warm" data-k="load_guard" id="c-lg"><span class="dot"></span>Boiler afgeschakeld</div>` : ""}
   </div>
   <div class="grid">
     <div class="stat" data-k="power"><div class="k">Elektrisch</div><div class="v" id="s-pw">–</div></div>
@@ -292,8 +296,10 @@ class HeatpumpMonoblockCard extends HTMLElement {
     ${this._e.best_supply ? `<div class="stat" data-k="best_supply"><div class="k">Zuinigste aanvoer</div><div class="v" id="s-best">–</div></div>` : ""}
     ${this._e.defrost_forecast ? `<div class="stat" data-k="defrost_forecast"><div class="k">Ontdooien 24 uur</div><div class="v" id="s-dfc">–</div></div>` : ""}
   </div>
-  ${this._e.weather_advice || this._e.insights ? `<div class="tips">
+  ${this._e.weather_advice || this._e.insights || this._e.load_guard || this._e.phase_guard ? `<div class="tips">
     ${this._e.weather_advice ? `<div class="tip" data-k="weather_advice"><ha-icon icon="mdi:weather-partly-cloudy"></ha-icon><span id="t-weather"></span></div>` : ""}
+    ${this._e.load_guard ? `<div class="tip" data-k="load_guard"><ha-icon icon="mdi:water-boiler-off"></ha-icon><span id="t-load"></span></div>` : ""}
+    ${this._e.phase_guard ? `<div class="tip" data-k="phase_guard"><ha-icon icon="mdi:shield-alert-outline"></ha-icon><span id="t-phase"></span></div>` : ""}
     ${this._e.insights ? `<div class="tip" data-k="insights"><ha-icon icon="mdi:lightbulb-on-outline"></ha-icon><span id="t-insight"></span></div>` : ""}
   </div>` : ""}
 </ha-card>`;
@@ -392,6 +398,12 @@ class HeatpumpMonoblockCard extends HTMLElement {
     set("t-weather", ok(wa) ? String(wa.state) : "");
     const ins = this._st("insights");
     set("t-insight", ins && ins.attributes.summary ? String(ins.attributes.summary) : "");
+    const pgOn = this._e.phase_guard ? this._on("phase_guard") : false;
+    const lgOn = this._e.load_guard ? this._on("load_guard") : false;
+    const pgs = this._st("phase_guard"), lgs = this._st("load_guard");
+    const A = (v) => Number.isFinite(parseFloat(v)) ? `${this._fmt(parseFloat(v), 1)} A` : "";
+    set("t-phase", pgOn && pgs ? `Fasebewaking: ${pgs.attributes.level_name || "zuinig"}${A(pgs.attributes.phase_current) ? " · " + A(pgs.attributes.phase_current) : ""}` : "");
+    set("t-load", lgOn && lgs ? `Boiler tijdelijk uit wegens piek${A(lgs.attributes.current) ? " · fase " + A(lgs.attributes.current) : ""}${Number.isFinite(parseFloat(lgs.attributes.off_minutes)) ? ` · ${this._fmt(parseFloat(lgs.attributes.off_minutes), 0)} min` : ""}` : "");
     this._root.querySelectorAll(".tip").forEach((t) => { t.style.display = t.querySelector("span").textContent ? "" : "none"; });
     const night = this._e.night ? this._on("night") : false;
     const boiler = this._e.boiler ? this._on("boiler") : false;
@@ -402,13 +414,14 @@ class HeatpumpMonoblockCard extends HTMLElement {
     chip("c-comp", comp); chip("c-fan", fan); chip("c-flow", flowing); chip("c-cv", cvOn);
     chip("c-def", defrost); chip("c-on", online); chip("c-fault", fault);
     chip("c-night", night); chip("c-boiler", boiler); chip("c-health", health);
+    chip("c-pg", pgOn); chip("c-lg", lgOn);
 
     let txt = "Stand-by", cls = "";
     if (!power) txt = "Uit";
     else if (fault) { txt = `Storing (${this._fmt(faultVal, 0)})`; cls = "fault"; }
     else if (defrost) { txt = "Ontdooien"; cls = "defrost"; }
     else if (comp && cooling) { txt = `Koelen · ${this._fmt(compHz, 0)} Hz`; cls = "cool"; }
-    else if (comp) { txt = `Verwarmen · ${this._fmt(compHz, 0)} Hz${night ? " · nacht" : ""}`; cls = "heat"; }
+    else if (comp) { txt = `Verwarmen · ${this._fmt(compHz, 0)} Hz${night ? " · nacht" : ""}${pgOn ? " · zuinig (fase)" : ""}`; cls = "heat"; }
     else if (flowing) txt = "Circulatie (compressor uit)";
     set("status", txt); $("status").className = `status ${cls}`;
   }
